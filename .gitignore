@@ -6,8 +6,8 @@ __pycache__/
 .venv/
 *.egg-info/
 legacy/AlphaZero-based-autonomous-driving/outputs/
-source/AlphaZero-adversarial-autonomous-driving/models/
-source/AlphaZero-meta-adversarial-autonomous-driving/models/
+source/algorithm/AlphaZero-based/AlphaZero-adversarial-autonomous-driving/models/
+source/algorithm/AlphaZero-based/AlphaZero-meta-adversarial-autonomous-driving/models/
 .codex
 /outputs
 .claude

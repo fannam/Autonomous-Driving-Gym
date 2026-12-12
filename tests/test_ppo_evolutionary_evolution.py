@@ -12,7 +12,7 @@ from PPOEvolutionary.training.evolution import (
 )
 
 
-def test_mutation_preserves_state_shapes_and_dtypes_and_only_changes_heads() -> None:
+def test_mutation_preserves_state_shapes_and_dtypes_and_only_changes_policy_head() -> None:
     torch.manual_seed(0)
     state_dict = build_actor_critic(TRAIN_CONFIG).state_dict()
     mutated = mutate_state_dict(state_dict, mutation_std=0.02, seed=7)
@@ -21,7 +21,7 @@ def test_mutation_preserves_state_shapes_and_dtypes_and_only_changes_heads() -> 
     for name, value in state_dict.items():
         assert mutated[name].shape == value.shape
         assert mutated[name].dtype == value.dtype
-        if name.startswith(("policy_head.", "value_head.")):
+        if name.startswith("policy_head."):
             if not torch.equal(mutated[name], value):
                 changed_head_parameter = True
         else:
@@ -30,7 +30,7 @@ def test_mutation_preserves_state_shapes_and_dtypes_and_only_changes_heads() -> 
     assert changed_head_parameter
 
 
-def test_sync_shared_parameters_overwrites_extractor_only() -> None:
+def test_sync_shared_parameters_overwrites_everything_but_policy_head() -> None:
     state_dict = {
         "stem.weight": torch.tensor([1.0], dtype=torch.float32),
         "projection.weight": torch.tensor([2.0], dtype=torch.float32),
@@ -52,10 +52,11 @@ def test_sync_shared_parameters_overwrites_extractor_only() -> None:
     assert torch.equal(synced["stem.weight"], shared_state_dict["stem.weight"])
     assert torch.equal(synced["projection.weight"], shared_state_dict["projection.weight"])
     assert torch.equal(synced["policy_head.weight"], state_dict["policy_head.weight"])
-    assert torch.equal(synced["value_head.bias"], state_dict["value_head.bias"])
+    # The value head is shared with the PPO learner, not evolved.
+    assert torch.equal(synced["value_head.bias"], shared_state_dict["value_head.bias"])
 
 
-def test_evolution_keeps_elite_heads_syncs_extractor_and_injects_ppo_policy() -> None:
+def test_evolution_keeps_elite_policy_head_syncs_shared_and_injects_ppo_policy() -> None:
     population = [
         {
             "stem.weight": torch.tensor([0.0], dtype=torch.float32),
@@ -107,7 +108,7 @@ def test_evolution_keeps_elite_heads_syncs_extractor_and_injects_ppo_policy() ->
     )
     assert torch.equal(
         result.population[0]["value_head.weight"],
-        population[2]["value_head.weight"],
+        ppo_state["value_head.weight"],
     )
     assert torch.equal(
         result.population[result.injected_index]["stem.weight"],

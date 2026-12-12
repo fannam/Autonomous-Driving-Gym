@@ -11,6 +11,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.repo_layout import (  # noqa: E402
     ALPHAZERO_ADVERSARIAL_ROOT,
     ALPHAZERO_BASED_ROOT,
+    ALPHAZERO_FAMILY_ROOT,
     ALPHAZERO_META_ADVERSARIAL_ROOT,
     HIGHWAY_ENV_ROOT,
     PPO_EVOLUTIONARY_ROOT,
@@ -23,6 +24,7 @@ from tools.repo_layout import (  # noqa: E402
 prepend_sys_path(
     SOURCE_ROOT,
     HIGHWAY_ENV_ROOT,
+    ALPHAZERO_FAMILY_ROOT,
     ALPHAZERO_ADVERSARIAL_ROOT,
     ALPHAZERO_BASED_ROOT,
     ALPHAZERO_META_ADVERSARIAL_ROOT,

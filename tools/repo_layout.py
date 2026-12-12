@@ -8,16 +8,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOT = REPO_ROOT / "source"
 LEGACY_ROOT = REPO_ROOT / "legacy"
 HIGHWAY_ENV_ROOT = SOURCE_ROOT / "highway-env"
-AUTONOMOUS_DRIVING_SHARED_ROOT = SOURCE_ROOT / "autonomous_driving_shared"
+ALGORITHM_ROOT = SOURCE_ROOT / "algorithm"
+# Directory that contains the AlphaZero packages and `autonomous_driving_shared`.
+ALPHAZERO_FAMILY_ROOT = ALGORITHM_ROOT / "AlphaZero-based"
+AUTONOMOUS_DRIVING_SHARED_ROOT = ALPHAZERO_FAMILY_ROOT / "autonomous_driving_shared"
 ALPHAZERO_BASED_ROOT = LEGACY_ROOT / "AlphaZero-based-autonomous-driving"
-ALPHAZERO_ADVERSARIAL_ROOT = SOURCE_ROOT / "AlphaZero-adversarial-autonomous-driving"
-ALPHAZERO_META_ADVERSARIAL_ROOT = SOURCE_ROOT / "AlphaZero-meta-adversarial-autonomous-driving"
-PPO_EVOLUTIONARY_ROOT = (
-    SOURCE_ROOT / "algorithm" / "PPO-based" / "PPO-evolutionary-algorithm"
+ALPHAZERO_ADVERSARIAL_ROOT = (
+    ALPHAZERO_FAMILY_ROOT / "AlphaZero-adversarial-autonomous-driving"
 )
-PPO_TRADITIONAL_ROOT = (
-    SOURCE_ROOT / "algorithm" / "PPO-based" / "PPO-traditional"
+ALPHAZERO_META_ADVERSARIAL_ROOT = (
+    ALPHAZERO_FAMILY_ROOT / "AlphaZero-meta-adversarial-autonomous-driving"
 )
+PPO_EVOLUTIONARY_ROOT = ALGORITHM_ROOT / "PPO-based" / "PPO-evolutionary-algorithm"
+PPO_TRADITIONAL_ROOT = ALGORITHM_ROOT / "PPO-based" / "PPO-traditional"
 
 SCRIPTS_ROOT = REPO_ROOT / "scripts"
 TOOLS_ROOT = REPO_ROOT / "tools"

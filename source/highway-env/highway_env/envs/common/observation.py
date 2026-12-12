@@ -511,6 +511,9 @@ class DetailedOccupancyGridObservation(OccupancyGridObservation):
     - `on_road` can represent full lane area (default) instead of only centerlines.
     - Optional `on_road_soft_mode` encodes area occupancy ratio per cell for smoother road masks.
     - `on_lane` encodes lane boundaries to preserve lane-limit information.
+    - Optional `ego_absolute_speed` writes the observer's own (absolute) velocity in
+      its cells. By default every velocity is relative to the observer, so the
+      observer's own `speed`/`vx`/`vy` cells are always 0.
     """
 
     FEATURES: list[str] = [
@@ -546,6 +549,7 @@ class DetailedOccupancyGridObservation(OccupancyGridObservation):
         footprint_margin: float = 1.0,
         ttc_horizon: float = 10.0,
         distance_normalization: float = 100.0,
+        ego_absolute_speed: bool = False,
         **kwargs: dict,
     ) -> None:
         super().__init__(
@@ -578,6 +582,7 @@ class DetailedOccupancyGridObservation(OccupancyGridObservation):
         self.footprint_margin = footprint_margin
         self.ttc_horizon = ttc_horizon
         self.distance_normalization = distance_normalization
+        self.ego_absolute_speed = bool(ego_absolute_speed)
         self._presence_sample_x = (
             (np.arange(self.presence_subsamples, dtype=np.float32) + 0.5)
             / float(self.presence_subsamples)
@@ -1211,87 +1216,20 @@ class DetailedOccupancyGridObservation(OccupancyGridObservation):
             int(np.floor((y - self.grid_size[1, 0]) / self.grid_step[1])),
         )
 
-    def _vehicle_cell_coverages(
-        self,
-        center_x: float,
-        center_y: float,
-        heading: float,
-        length: float,
-        width: float,
-    ) -> dict[tuple[int, int], float]:
-        if not self.vehicle_footprint:
-            i, j = self._coords_to_index(center_x, center_y)
-            if 0 <= i < self.grid.shape[-2] and 0 <= j < self.grid.shape[-1]:
-                return {(i, j): 1.0}
-            return {}
-
-        cos_h, sin_h = np.cos(heading), np.sin(heading)
-        half_l, half_w = 0.5 * length, 0.5 * width
-        extent_x = abs(cos_h) * half_l + abs(sin_h) * half_w
-        extent_y = abs(sin_h) * half_l + abs(cos_h) * half_w
-
-        i_min, j_min = self._coords_to_index(center_x - extent_x, center_y - extent_y)
-        i_max, j_max = self._coords_to_index(center_x + extent_x, center_y + extent_y)
-        i_min = max(0, i_min)
-        j_min = max(0, j_min)
-        i_max = min(self.grid.shape[-2] - 1, i_max)
-        j_max = min(self.grid.shape[-1] - 1, j_max)
-
-        cell_coverages = {}
-        for i in range(i_min, i_max + 1):
-            for j in range(j_min, j_max + 1):
-                coverage = self._cell_overlap_ratio(
-                    center_x=center_x,
-                    center_y=center_y,
-                    cos_h=cos_h,
-                    sin_h=sin_h,
-                    half_l=half_l,
-                    half_w=half_w,
-                    i=i,
-                    j=j,
-                )
-                if coverage > 0.0:
-                    cell_coverages[(i, j)] = coverage
-        return cell_coverages
-
-    def _cell_overlap_ratio(
-        self,
-        center_x: float,
-        center_y: float,
-        cos_h: float,
-        sin_h: float,
-        half_l: float,
-        half_w: float,
-        i: int,
-        j: int,
-    ) -> float:
-        """
-        Approximate vehicle-cell overlap using stratified supersampling.
-
-        A fully covered cell gets value 1, partial coverage gets value in (0, 1).
-        """
-        x0 = i * self.grid_step[0] + self.grid_size[0, 0]
-        y0 = j * self.grid_step[1] + self.grid_size[1, 0]
-        n = self.presence_subsamples
-        sample_x = x0 + (np.arange(n, dtype=np.float32) + 0.5) / n * self.grid_step[0]
-        sample_y = y0 + (np.arange(n, dtype=np.float32) + 0.5) / n * self.grid_step[1]
-        xx, yy = np.meshgrid(sample_x, sample_y, indexing="ij")
-
-        dx = xx - center_x
-        dy = yy - center_y
-        local_long = cos_h * dx + sin_h * dy
-        local_lat = -sin_h * dx + cos_h * dy
-        inside = (np.abs(local_long) <= half_l) & (np.abs(local_lat) <= half_w)
-        return float(np.mean(inside))
-
     def _feature_values(
         self, vehicle: Vehicle, rel: dict, heading: float, is_ego: bool
     ) -> dict[str, float]:
         rel_pos = np.array([rel["x"], rel["y"]], dtype=np.float32)
         rel_vel = np.array([rel["vx"], rel["vy"]], dtype=np.float32)
-        rel_speed = float(np.linalg.norm(rel_vel))
         distance = float(np.linalg.norm(rel_pos))
         ttc_risk = 0.0 if is_ego else self._ttc_risk(rel_pos, rel_vel)
+        if is_ego and self.ego_absolute_speed:
+            # Relative velocity of the observer to itself is always zero, so expose
+            # its own velocity instead (in the grid frame, like `heading`).
+            ego_vel = self._to_grid_frame(np.asarray(vehicle.velocity, dtype=np.float32))
+            rel = {**rel, "vx": float(ego_vel[0]), "vy": float(ego_vel[1])}
+            rel_vel = np.asarray(ego_vel, dtype=np.float32)
+        rel_speed = float(np.linalg.norm(rel_vel))
 
         return {
             "presence": 1.0,

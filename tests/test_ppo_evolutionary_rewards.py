@@ -51,7 +51,8 @@ def test_reward_wrapper_penalizes_low_speed() -> None:
         threshold_reward = wrapped_env.compute_shaped_reward(threshold_terms)
 
         assert abs(slow_terms["low_speed_ratio"] - 1.0) < 1e-6
-        assert abs(slow_reward - (-1.0)) < 1e-6
+        expected_slow_reward = -float(TRAIN_CONFIG.reward.low_speed_penalty)
+        assert abs(slow_reward - expected_slow_reward) < 1e-6
         assert abs(threshold_terms["low_speed_ratio"] - 0.0) < 1e-6
         assert threshold_reward > slow_reward
     finally:
@@ -74,7 +75,13 @@ def test_reward_wrapper_applies_collision_and_offroad_penalties() -> None:
         assert abs(terms["low_speed_ratio"] - 0.0) < 1e-6
         assert terms["collision"] == 1.0
         assert terms["offroad"] == 1.0
-        assert abs(shaped_reward - (-9.0)) < 1e-6
+        reward_config = TRAIN_CONFIG.reward
+        expected_reward = (
+            float(reward_config.speed_weight)
+            - float(reward_config.collision_penalty)
+            - float(reward_config.offroad_penalty)
+        )
+        assert abs(shaped_reward - expected_reward) < 1e-6
     finally:
         wrapped_env.close()
 

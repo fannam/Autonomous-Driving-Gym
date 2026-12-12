@@ -15,7 +15,8 @@
         "on_road_mode": "area",
         "on_road_soft_mode": true,
         "presence_subsamples": 5,
-        "on_road_subsamples": 3
+        "on_road_subsamples": 3,
+        "ego_absolute_speed": true
       },
       "action": {
         "type": "DiscreteMetaAction",

@@ -188,6 +188,9 @@ def test_npc_ucb_heuristic_prefers_faster_when_ego_is_ahead() -> None:
     npc_vehicle.position = np.asarray([20.0, 0.0], dtype=np.float32)
     npc_vehicle.target_lane_index = ("0", "1", 0)
     npc_vehicle.lane_index = ("0", "1", 0)
+    # `on_road` checks the cached lane object, so keep it in sync with lane_index;
+    # otherwise the NPC is classified as off-road and the node is terminal.
+    npc_vehicle.lane = npc_vehicle.road.network.get_lane(npc_vehicle.lane_index)
     ego_vehicle.position = np.asarray([60.0, 0.0], dtype=np.float32)
     ego_vehicle.target_lane_index = ("0", "1", 0)
     ego_vehicle.lane_index = ("0", "1", 0)

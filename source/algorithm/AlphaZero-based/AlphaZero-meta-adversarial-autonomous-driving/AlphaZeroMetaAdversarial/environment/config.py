@@ -14,7 +14,7 @@ from ..core.runtime_config import (
     merge_config_dicts,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
+_REPO_ROOT = Path(__file__).resolve().parents[6]
 _SOURCE_ROOT = _REPO_ROOT / "source"
 bootstrap_local_highway_env(_SOURCE_ROOT)
 
