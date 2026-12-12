@@ -11,3 +11,6 @@ source/algorithm/AlphaZero-based/AlphaZero-meta-adversarial-autonomous-driving/m
 .codex
 /outputs
 .claude
+# Model checkpoints and self-play shards: keep out of git (history was purged of these).
+*.pt
+*.pth
