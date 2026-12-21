@@ -15,6 +15,8 @@ source/
     PPO-based/
       PPO-traditional/                  # package PPOTraditional
       PPO-evolutionary-algorithm/       # package PPOEvolutionary
+    MPC-based/
+      Latent-MPC/                       # package LatentMPC
 legacy/AlphaZero-based-autonomous-driving/   # original single-agent AlphaZero (package AlphaZero), read-mostly
 scripts/     # bash launchers (Kaggle dual-GPU self-play, local PPO train/infer/resume)
 notebooks/   # workflow and analysis notebooks
@@ -60,6 +62,12 @@ uv run python source/algorithm/PPO-based/PPO-evolutionary-algorithm/PPOEvolution
   --generations 2 \
   --population-size 4 \
   --workers 2
+```
+
+Latent-space MPC (world model + planning in latent space):
+
+```bash
+uv run python source/algorithm/MPC-based/Latent-MPC/LatentMPC/scripts/train.py --env-steps 100000
 ```
 
 Meta-adversarial AlphaZero training:

@@ -14,3 +14,4 @@ source/algorithm/AlphaZero-based/AlphaZero-meta-adversarial-autonomous-driving/m
 # Model checkpoints and self-play shards: keep out of git (history was purged of these).
 *.pt
 *.pth
+source/algorithm/MPC-based/Latent-MPC/outputs/

@@ -21,6 +21,7 @@ ALPHAZERO_META_ADVERSARIAL_ROOT = (
 )
 PPO_EVOLUTIONARY_ROOT = ALGORITHM_ROOT / "PPO-based" / "PPO-evolutionary-algorithm"
 PPO_TRADITIONAL_ROOT = ALGORITHM_ROOT / "PPO-based" / "PPO-traditional"
+LATENT_MPC_ROOT = ALGORITHM_ROOT / "MPC-based" / "Latent-MPC"
 
 SCRIPTS_ROOT = REPO_ROOT / "scripts"
 TOOLS_ROOT = REPO_ROOT / "tools"
@@ -36,6 +37,7 @@ PROJECT_ROOTS = {
     "alphazero_meta_adversarial": ALPHAZERO_META_ADVERSARIAL_ROOT,
     "ppo_evolutionary": PPO_EVOLUTIONARY_ROOT,
     "ppo_traditional": PPO_TRADITIONAL_ROOT,
+    "latent_mpc": LATENT_MPC_ROOT,
     "autonomous_driving_shared": AUTONOMOUS_DRIVING_SHARED_ROOT,
     "highway_env": HIGHWAY_ENV_ROOT,
 }
