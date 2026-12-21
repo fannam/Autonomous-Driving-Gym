@@ -10,22 +10,55 @@ import os
 from functools import partial
 from typing import Any
 
+import gymnasium as gym
 import numpy as np
 from gymnasium.vector import AsyncVectorEnv, SyncVectorEnv
 from PPOTraditional.core.settings import load_stage_config
-from PPOTraditional.environment.config import init_env
+from PPOTraditional.environment.config import build_env_spec, init_env
 from PPOTraditional.environment.reward import TraditionalRewardWrapper
+
+
+# Lane changes turn a car by only a few degrees; a sine of 0.25 (14 degrees) fills the scale.
+FULL_SCALE_SINE = 0.25
+
+
+class HeadingLayers(gym.ObservationWrapper):
+    """Split the signed ``sin_h`` layer, which must come last, into two layers in [0, 1].
+
+    The first is positive for cars turned towards +y (right), the second towards -y (left).
+    Empty cells stay 0, and mirroring the road only swaps the two layers.
+    """
+
+    def __init__(self, env: gym.Env) -> None:
+        super().__init__(env)
+        channels, width, height = env.observation_space.shape
+        self.observation_space = gym.spaces.Box(0.0, 1.0, (channels + 1, width, height), np.float32)
+
+    def observation(self, observation: np.ndarray) -> np.ndarray:
+        sine = observation[-1:] / FULL_SCALE_SINE
+        layers = (observation[:-1], sine.clip(0.0, 1.0), (-sine).clip(0.0, 1.0))
+        return np.concatenate(layers).astype(np.float32)
 
 
 def make_env(
     *,
+    heading: bool = False,
     stage: str = "train",
     render_mode: str | None = None,
     env_config_overrides: dict[str, Any] | None = None,
 ):
+    if heading:
+        # Only this environment gets the extra feature; PPO's configuration is untouched.
+        observation = build_env_spec(stage=stage).config["observation"]
+        env_config_overrides = {
+            **(env_config_overrides or {}),
+            "observation": {**observation, "features": [*observation["features"], "sin_h"]},
+        }
     env = init_env(
         seed=0, stage=stage, render_mode=render_mode, env_config_overrides=env_config_overrides
     )
+    if heading:
+        env = HeadingLayers(env)
     return TraditionalRewardWrapper(env, load_stage_config(stage).reward)
 
 

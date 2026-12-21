@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 from LatentMPC.core.settings import LatentMPCConfig, ModelConfig, load_config
+from LatentMPC.environment.factory import make_env
 from LatentMPC.network import TwoHot
 from LatentMPC.planning import TreePlanner
 from LatentMPC.training.replay_buffer import ReplayBuffer, random_shift
@@ -219,7 +220,7 @@ def test_training_loop_saves_a_loadable_agent(tmp_path) -> None:
     assert agent.updates > 0
     assert len((tmp_path / "metrics.jsonl").read_text().splitlines()) == 2
     loaded = LatentMPCAgent.load(tmp_path / "agent.pt")
-    frames = np.random.default_rng(0).integers(0, 256, (3, 2, 4, 100, 24), dtype=np.uint8)
+    frames = np.random.default_rng(0).integers(0, 256, (3, 2, 6, 100, 24), dtype=np.uint8)
     assert loaded.act(frames).tolist() == agent.act(frames).tolist()
 
 
@@ -275,3 +276,44 @@ def test_lambda_returns() -> None:
         for k in reversed(range(steps)):
             expected = float(batch.rewards[row, k] + 0.9 * alive[row, k] * expected)
         assert float(full[row, 0]) == pytest.approx(expected, rel=1e-5)
+
+
+def test_heading_layers_show_turned_cars_and_leave_the_rest_alone() -> None:
+    plain, turned = make_env(), make_env(heading=True)
+    base, _ = plain.reset(seed=0)
+    obs, _ = turned.reset(seed=0)
+    assert base.shape == (4, 100, 24) and obs.shape == (6, 100, 24)
+    assert turned.observation_space.contains(obs)
+    seen = [False, False]
+    for action in (2, 1, 0, 1, 2, 1, 0, 1):
+        base, reward, terminated, truncated, _ = plain.step(action)
+        obs, other_reward, *_ = turned.step(action)
+        assert np.array_equal(base, obs[:4]) and reward == other_reward
+        ego = turned.unwrapped.vehicle
+        for car in turned.unwrapped.road.vehicles:
+            sine = np.sin(car.heading - ego.heading)
+            c, s = np.cos(ego.heading), np.sin(ego.heading)
+            dx, dy = np.array([[c, s], [-s, c]]) @ (car.position - ego.position)
+            if car is ego or abs(sine) < 0.02 or abs(dx) > 48 or abs(dy) > 10:
+                continue
+            cell = obs[4:, int(dx + 50), int(dy + 12)]
+            layer = 0 if sine > 0 else 1
+            assert cell[layer] == pytest.approx(min(1.0, abs(sine) / 0.25), abs=1e-3)
+            assert cell[1 - layer] == 0.0
+            seen[layer] = True
+        if terminated or truncated:
+            break
+    assert all(seen)
+
+
+def test_flip_swaps_the_heading_layers() -> None:
+    frames = [np.zeros((6, 16, 8), dtype=np.uint8) for _ in range(5)]
+    for frame in frames:
+        frame[4, 3, 1] = 200  # one car, turned right
+    replay = ReplayBuffer(50, (6, 16, 8))
+    replay.add_episode(frames, [1] * 4, [0.0] * 4, terminated=False)
+    batch = replay.sample(64, 2, flip=True)
+    mirrored = batch.frames[:, 0, 4, 3, 1] == 0
+    assert mirrored.any() and (~mirrored).any()
+    assert (batch.frames[mirrored][:, :, 5, 3, 6] == 200).all()
+    assert (batch.frames[mirrored][:, :, 4] == 0).all()

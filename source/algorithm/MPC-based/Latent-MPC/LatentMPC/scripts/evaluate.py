@@ -40,6 +40,7 @@ def main() -> None:
         stack=agent.config.model.frame_stack,
         replay=replay,
         stage=args.stage,
+        heading=agent.config.model.observe_heading,
     )
     print({"horizon": planner.horizon, **summarize(episodes)})
     print({"open_loop": open_loop_report(agent, replay)})

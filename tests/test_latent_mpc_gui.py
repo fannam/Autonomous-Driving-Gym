@@ -23,17 +23,18 @@ ACTIONS = [3, 3, 0, 3, 1, 2, 3, 1]
 def session() -> WorldSession:
     config = load_config()
     config.model.hidden_dim = 32
+    config.model.obs_shape = (6, 100, 24)
     config.model.encoder_channels = (8, 8, 8)
     return WorldSession(LatentMPCAgent(config))
 
 
 def _grid(text: str) -> np.ndarray:
-    return np.frombuffer(base64.b64decode(text), dtype=np.uint8).reshape(4, 100, 24)
+    return np.frombuffer(base64.b64decode(text), dtype=np.uint8).reshape(6, 100, 24)
 
 
 def test_copied_worlds_match_an_ordinary_episode(session) -> None:
     """Same frames and rewards as plain stepping, including overtake rewards."""
-    env = make_env()
+    env = make_env(heading=True)
     obs, _ = env.reset(seed=3)
     session.reset(3)
     assert np.array_equal(session.path[0].frame, quantize(obs))

@@ -1,6 +1,7 @@
 # The environment and reward come from PPO-traditional's config, so both methods
 # solve the same task. Only the world model, planner and training live here.
 model:
+  observe_heading: true     # two extra grid layers: cars turned right, cars turned left
   frame_stack: 2
   encoder_channels: [32, 64, 128]
   # "spatial": the latent is a small map of the road, so a moving car is a local shift.

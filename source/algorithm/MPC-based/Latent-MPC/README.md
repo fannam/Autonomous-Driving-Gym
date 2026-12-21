@@ -54,12 +54,13 @@ Relative paths (`models/`, `outputs/`) are inside this package. Settings are in
 ## Results
 
 Greedy policy, full 40 s episodes. "v1" is the first version (flat latent, 50k env steps);
-"v2" is the current default (map latent, 100k env steps). Seeds 40000-40299 were not used for
+"v2" is the map latent (100k env steps), here
+still without the heading layers that are now on by default (see below). Seeds 40000-40299 were not used for
 any design choice.
 
 | 300 unseen traffic seeds | Return | Crashes | Success |
 |---|---|---|---|
-| v2, 2-step planning (default) | 132.2 | 14.7% | 85% |
+| v2, 2-step planning | 132.2 | 14.7% | 85% |
 | v2, 3-step planning | 132.2 | 14.3% | 85% |
 | v1, 1-step planning | 123.1 | 21.0% | 76% |
 
@@ -91,11 +92,26 @@ Prediction on held-out driving (F1 of the cells covered by other cars):
 Tried and not used: decoding imagined latents as an extra loss (`imagined_grid_coef`) was
 unstable or slower than KL. `td_lambda` is implemented but untested.
 
+### Heading layers: no measurable benefit
+
+`model.observe_heading` adds two grid layers that show which way each car is turned. It is on
+by default; PPO's grid is unchanged. Same 300 traffic seeds, 2-step planning, matched runs:
+
+| Training run | Crashes with heading | without | Return with | without |
+|---|---|---|---|---|
+| seed 21, 100k steps | 9.7% | 14.7% | 136.0 | 132.2 |
+| seed 21, 50k steps | 18.3% | 15.7% | 126.5 | 129.9 |
+| seed 777, 45k steps | 21.0% | 9.7% | 124.8 | 133.6 |
+
+The runs disagree, so the differences look like training luck. Telling a small effect apart
+would take several runs per setting.
+
 ### What is left
 
-15 of 16 crashes examined happened during a lane change. In 7 of them a safe action still
-existed one second before, but the model saw 0-2% risk. The grid does not show other cars'
-heading, so a car starting to merge is hard to see; adding it is the next thing to try.
+In 44 crashes of the v2 run without heading, the other car was visibly turning in only 4. The
+usual pattern: our car closes in on a slower one 8-10 m ahead, changes lane too late and clips
+it. In 21 of the 44 the predicted risk one second before was below 10%. Ideas to try: train
+more on such near misses, and reduce the variation between training runs.
 
 ## Files
 

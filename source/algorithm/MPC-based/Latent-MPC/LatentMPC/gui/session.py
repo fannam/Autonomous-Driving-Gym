@@ -77,7 +77,11 @@ class WorldSession:
     # ----- the real world -----
 
     def reset(self, seed: int) -> None:
-        env = make_env(render_mode="rgb_array", env_config_overrides=RENDER_CONFIG)
+        env = make_env(
+            heading=self.agent.config.model.observe_heading,
+            render_mode="rgb_array",
+            env_config_overrides=RENDER_CONFIG,
+        )
         obs, _ = env.reset(seed=seed)
         self.seed = seed
         self.path = [

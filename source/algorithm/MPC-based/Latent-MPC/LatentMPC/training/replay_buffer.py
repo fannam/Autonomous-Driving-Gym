@@ -8,6 +8,8 @@ import torch
 
 # DiscreteMetaAction: 0 LANE_LEFT, 1 IDLE, 2 LANE_RIGHT, 3 FASTER, 4 SLOWER
 MIRRORED_ACTION = np.array([2, 1, 0, 3, 4])
+# presence, speed, on_lane, on_road, turned right, turned left
+HEADING_CHANNELS = 6
 
 
 @dataclass
@@ -138,7 +140,10 @@ class ReplayBuffer:
         actions = self.action[step_index]
         if flip:
             mirrored = self.rng.random(batch_size) < 0.5
-            frames[mirrored] = frames[mirrored][..., ::-1]
+            flipped = frames[mirrored][..., ::-1]
+            if frames.shape[2] == HEADING_CHANNELS:
+                flipped = flipped[:, :, [0, 1, 2, 3, 5, 4]]  # left turns become right turns
+            frames[mirrored] = flipped
             actions[mirrored] = MIRRORED_ACTION[actions[mirrored]]
 
         def to_device(array, dtype):

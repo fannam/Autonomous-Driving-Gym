@@ -13,6 +13,9 @@ DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "configs" / "highway_latent_mpc.yaml"
 
 @dataclass
 class ModelConfig:
+    # Add two grid layers that show which way each car points. Off by default so that
+    # checkpoints from before this option still load.
+    observe_heading: bool = False
     frame_stack: int = 2
     encoder_channels: tuple[int, ...] = (32, 64, 128)
     # "flat": one vector of latent_dim numbers. "spatial": a small map of the road with

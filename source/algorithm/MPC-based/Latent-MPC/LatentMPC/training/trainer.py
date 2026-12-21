@@ -236,7 +236,7 @@ def train(
     training, planner = config.training, config.planner
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    envs = build_vector_env(training.n_envs)
+    envs = build_vector_env(training.n_envs, heading=config.model.observe_heading)
     try:
         obs, _ = envs.reset(seed=[seed + i for i in range(training.n_envs)])
         config.model.obs_shape = tuple(int(n) for n in obs.shape[1:])

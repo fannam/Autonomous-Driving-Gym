@@ -61,6 +61,7 @@ def main() -> None:
         n_envs=1,
         stack=stack,
         replay=replay,
+        heading=agent.config.model.observe_heading,
     )
     first, last = replay.episodes[0]
     length = last - first
