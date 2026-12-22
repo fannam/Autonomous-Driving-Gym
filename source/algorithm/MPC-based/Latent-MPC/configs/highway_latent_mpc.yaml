@@ -1,0 +1,65 @@
+# The environment and reward come from PPO-traditional's config, so both methods
+# solve the same task. Only the world model, planner and training live here.
+model:
+  observe_heading: true     # two extra grid layers: cars turned right, cars turned left
+  frame_stack: 2
+  encoder_channels: [32, 64, 128]
+  # "spatial": the latent is a small map of the road, so a moving car is a local shift.
+  # "flat": the first version, one vector (latent_dim, simnorm_groups).
+  latent_type: spatial
+  spatial_cell: [4, 2]      # metres per map cell, along and across the road
+  spatial_channels: 16      # per cell: groups of 8, each a softmax
+  spatial_hidden: 64
+  spatial_blocks: 4
+  heads_see_next: true      # judge reward and crash from the imagined next map too
+  hidden_dim: 512
+  num_bins: 101
+  termination_members: 5    # crash predictors; the planner uses the most pessimistic
+  reward_range: [-15.0, 20.0]
+  value_range: [-20.0, 120.0]
+
+loss:
+  horizon: 3                # unroll length during training
+  gamma: 0.95
+  rho: 0.9                  # weight decay per unroll step
+  consistency_loss: kl      # summed over the map; "mse" goes with the flat latent
+  consistency_coef: 0.1     # 20 for "mse"
+  reward_coef: 1.0
+  termination_coef: 1.0
+  value_coef: 0.5
+  # Reconstruction shapes the latent; without it the latent ignored other cars.
+  # 0 turns the decoder into a pure debugging aid that cannot affect behaviour.
+  # The loss averages over 9,600 mostly empty cells, hence the large number.
+  decoder_grad_weight: 300.0
+
+planner:
+  horizon: 1                # 5^horizon action sequences are scored while training
+  eval_horizon: 2           # best of 1-3 on development seeds, see README
+  eval_mirror_check: true   # when driving, also plan on the mirrored road and trust the higher risk
+  envs_per_chunk: 10
+  temperature_start: 1.0    # softmax over first-action scores, in reward units
+  temperature_end: 0.2
+  epsilon: 0.05
+
+replay:
+  capacity: 100000
+  crash_fraction: 0.25      # share of each batch drawn from pre-crash sequences
+  flip_augment: true        # mirror left/right (and swap the lane-change actions)
+  shift_augment: [4, 1]     # random shift in cells (along, across the road)
+
+training:
+  n_envs: 20
+  total_env_steps: 100000
+  warmup_steps: 3000        # random actions
+  temperature_decay_steps: 40000
+  updates_per_env_step: 0.4
+  batch_size: 128
+  learning_rate: 0.0006
+  encoder_lr_scale: 1.0
+  max_grad_norm: 20.0
+  ema_tau: 0.01
+  decoder_every: 4
+  log_every_steps: 2000
+  checkpoint_every_steps: 10000
+  model_path: models/latent_mpc_highway.pt
+  metrics_path: outputs/latent_mpc_metrics.jsonl

@@ -460,8 +460,13 @@ class Road:
 
     def act(self) -> None:
         """Decide the actions of each entity on the road."""
-        for vehicle in self.vehicles:
-            vehicle.act()
+        # Nobody moves while deciding, so each lane needs to be scanned only once.
+        self._lane_occupants = {}
+        try:
+            for vehicle in self.vehicles:
+                vehicle.act()
+        finally:
+            self._lane_occupants = None
 
     def step(self, dt: float) -> None:
         """
@@ -471,11 +476,36 @@ class Road:
         """
         for vehicle in self.vehicles:
             vehicle.step(dt)
-        for i, vehicle in enumerate(self.vehicles):
-            for other in self.vehicles[i + 1 :]:
-                vehicle.handle_collisions(other, dt)
-            for other in self.objects:
-                vehicle.handle_collisions(other, dt)
+        entities = self.vehicles + self.objects
+        if not self.vehicles:
+            return
+        # Same distance test as RoadObject._is_colliding, for all pairs at once. The small
+        # slack keeps every borderline pair, which then gets the exact test.
+        x, y = np.array([entity.position for entity in entities], dtype=float).T
+        diagonal = np.array([entity.diagonal for entity in entities])
+        speed = np.array([entity.speed for entity in entities], dtype=float)
+        reach = (diagonal[:, None] + diagonal) / 2 + speed[:, None] * dt + 1e-6
+        far = np.hypot(x[:, None] - x, y[:, None] - y) > reach
+        n_vehicles = len(self.vehicles)
+        for i, j in np.argwhere(np.triu(~far[:n_vehicles], k=1)):
+            entities[i].handle_collisions(entities[j], dt)
+
+    def _occupants(self, lane_index: LaneIndex) -> list[tuple[float, object]]:
+        """Longitudinal position and object, for everything on a lane."""
+        cache = getattr(self, "_lane_occupants", None)
+        if cache is not None and lane_index in cache:
+            return cache[lane_index]
+        lane = self.network.get_lane(lane_index)
+        occupants = []
+        for v in self.vehicles + self.objects:
+            if isinstance(v, Landmark):
+                continue
+            s_v, lat_v = lane.local_coordinates(v.position)
+            if lane.on_lane(v.position, s_v, lat_v, margin=1):
+                occupants.append((s_v, v))
+        if cache is not None:
+            cache[lane_index] = occupants
+        return occupants
 
     def neighbour_vehicles(
         self, vehicle: kinematics.Vehicle, lane_index: LaneIndex = None
@@ -493,23 +523,18 @@ class Road:
         if not lane_index:
             return None, None
         lane = self.network.get_lane(lane_index)
-        s = self.network.get_lane(lane_index).local_coordinates(vehicle.position)[0]
+        s = lane.local_coordinates(vehicle.position)[0]
         s_front = s_rear = None
         v_front = v_rear = None
-        for v in self.vehicles + self.objects:
-            if v is not vehicle and not isinstance(
-                v, Landmark
-            ):  # self.network.is_connected_road(v.lane_index,
-                # lane_index, same_lane=True):
-                s_v, lat_v = lane.local_coordinates(v.position)
-                if not lane.on_lane(v.position, s_v, lat_v, margin=1):
-                    continue
-                if s <= s_v and (s_front is None or s_v <= s_front):
-                    s_front = s_v
-                    v_front = v
-                if s_v < s and (s_rear is None or s_v > s_rear):
-                    s_rear = s_v
-                    v_rear = v
+        for s_v, v in self._occupants(lane_index):
+            if v is vehicle:
+                continue
+            if s <= s_v and (s_front is None or s_v <= s_front):
+                s_front = s_v
+                v_front = v
+            if s_v < s and (s_rear is None or s_v > s_rear):
+                s_rear = s_v
+                v_rear = v
         return v_front, v_rear
 
     def __repr__(self):
