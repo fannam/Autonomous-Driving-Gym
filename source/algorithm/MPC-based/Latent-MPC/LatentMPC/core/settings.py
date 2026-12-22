@@ -29,6 +29,9 @@ class ModelConfig:
     spatial_blocks: int = 4
     # Reward and crash heads also look at the imagined next map (spatial latent only).
     heads_see_next: bool = False
+    # Independent networks that imagine the next map (spatial latent only). The first one is
+    # trained with everything else, the others afterwards by ``scripts/add_dynamics.py``.
+    dynamics_members: int = 1
     hidden_dim: int = 512
     num_bins: int = 101
     termination_members: int = 5
@@ -135,6 +138,10 @@ class LatentMPCConfig:
             raise ValueError("spatial_cell must be [4, 2] or [8, 4].")
         if config.loss.consistency_loss not in ("mse", "kl"):
             raise ValueError("consistency_loss must be 'mse' or 'kl'.")
+        if config.model.dynamics_members < 1:
+            raise ValueError("dynamics_members must be at least 1.")
+        if config.model.dynamics_members > 1 and config.model.latent_type != "spatial":
+            raise ValueError("Extra dynamics members need a spatial latent.")
         if config.model.spatial_channels % 8:
             raise ValueError("spatial_channels must be divisible by 8.")
         if config.model.latent_dim % config.model.simnorm_groups:

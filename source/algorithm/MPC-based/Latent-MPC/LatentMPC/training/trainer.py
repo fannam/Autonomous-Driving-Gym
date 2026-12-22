@@ -107,10 +107,12 @@ class LatentMPCAgent:
     @torch.no_grad()
     def views(self, frames: torch.Tensor, *, mirror_check: bool) -> list[View]:
         """What the planner looks at: this model's view first, then second opinions."""
-        views = [View(self.model, self.model.encode(frames))]
+        members = range(self.config.model.dynamics_members)
+        z = self.model.encode(frames)
+        views = [View(self.model, z, member=member) for member in members]
         if mirror_check:
-            mirrored = self.model.encode(mirror_frames(frames))
-            views.append(View(self.model, mirrored, tuple(MIRRORED_ACTION.tolist())))
+            z, renamed = self.model.encode(mirror_frames(frames)), tuple(MIRRORED_ACTION.tolist())
+            views += [View(self.model, z, renamed, member) for member in members]
         for advisor in self.advisors:
             views += advisor.views(frames, mirror_check=mirror_check)
         return views
@@ -268,6 +270,8 @@ def train(
     verbose: bool = True,
 ) -> LatentMPCAgent:
     """Collect and learn at the same time: gradient steps run while the envs simulate."""
+    if config.model.dynamics_members != 1:
+        raise ValueError("Train with one dynamics network, then run scripts/add_dynamics.py.")
     training, planner = config.training, config.planner
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)

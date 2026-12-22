@@ -160,6 +160,9 @@ class WorldModel(nn.Module):
         if self.spatial:
             self.project = nn.Conv2d(in_channels, config.spatial_channels, 1)
             self.dynamics = SpatialDynamics(config)
+            self.extra_dynamics = nn.ModuleList(
+                SpatialDynamics(config) for _ in range(config.dynamics_members - 1)
+            )
         else:
             with torch.no_grad():
                 flat = self.conv(
@@ -214,11 +217,14 @@ class WorldModel(nn.Module):
         return torch.cat((z, F.one_hot(action, self.n_actions).to(z.dtype)), dim=-1)
 
     def step(
-        self, z: torch.Tensor, action: torch.Tensor
+        self, z: torch.Tensor, action: torch.Tensor, member: int = 0
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return next latent, reward logits and termination logits ``[B, members]``."""
+        """Return next latent, reward logits and termination logits ``[B, heads]``.
+
+        ``member`` picks which dynamics network imagines the next map.
+        """
         x = self._with_action(z, action)
-        logits = self.dynamics(x)
+        logits = (self.extra_dynamics[member - 1] if member else self.dynamics)(x)
         if not self.spatial:
             # Residual in log space: a zero MLP output leaves the latent unchanged. On a map
             # that is the wrong bias: traffic moves, and a confident "car here" (log 1 vs

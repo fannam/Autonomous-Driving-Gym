@@ -29,6 +29,7 @@ From the repository root (`R=source/algorithm/MPC-based/Latent-MPC/LatentMPC/scr
 
 ```bash
 uv run python $R/train.py --env-steps 100000
+uv run python $R/add_dynamics.py --save-path models/latent_mpc_highway_4nets.pt --members 3
 uv run python $R/evaluate.py --episodes 50              # add --horizon 1..5 to compare
 uv run python $R/evaluate.py --second-checkpoint models/latent_mpc_highway_seed777.pt
 uv run python $R/visualize.py --seed 10000 --step 10    # real vs imagined grids
@@ -130,12 +131,37 @@ and return +6.2 +- 4.0; all four views against one, crashes -10.7 +- 5.6 points 
 +10.7 +- 6.2. Planning time grows with the number of views. The two-model result comes from a
 single pair of models. The tables above were measured without second opinions.
 
+### Four dynamics networks: the same benefit inside one model
+
+The missed crashes came from imagining the next second wrongly, not from judging it. So
+`scripts/add_dynamics.py` freezes a trained model and gives it more dynamics networks, each
+with its own random start, trained on 50k frames of fresh driving. The planner asks all of them, on the normal
+and the mirrored road. The installed models have four; the `_1net` files are the originals.
+
+Traffic seeds that played no part in any choice (80000-80599), mirrored road always on:
+
+| Model | Episodes | Crashes, 1 network | 4 networks | Return, 1 | 4 |
+|---|---|---|---|---|---|
+| main | 600 | 4.5% | 3.3% | 139.5 | 140.7 |
+| seed 777 | 300 | 12.7% | 5.0% | 132.4 | 140.2 |
+
+Paired and pooled: crashes -3.3 +- 1.6 points, return +3.4 +- 1.8. For the main model alone
+the gain is within the noise (-1.2 +- 1.6); the weaker model gains most. Asking the two
+one-network models together gave 3.2% on the same 600 seeds. (An earlier test on 300 seeds,
+used to pick four networks over two, showed 1.7%, which was partly luck.)
+
+One decision takes about 0.4 s on 8 CPU threads instead of 0.1 s. Adding three networks took about
+13 minutes on a laptop GPU and 0.4 GB of its memory, plus the time to collect the driving.
+
+Looking 3 steps ahead instead of 2 was worse with four networks: 7.3% crashes against 4.3%
+(+3.0 +- 2.3 points, 300 seeds from 90000) and four times slower. The default stays at 2.
+
 ### What is left
 
-In 44 crashes of the v2 run without heading or second opinions, the other car was visibly
-turning in only 4. The usual pattern: our car closes in on a slower one 8-10 m ahead, changes
-lane too late and clips it. Next to try: several dynamics networks inside one model, to get
-the benefit of a second model without training and storing two.
+In 20 crashes of the four-network model, the car was already trapped one second before the
+crash in 17, and usually knew it. Three seconds before, 17 still had a way out, but nothing
+looked risky yet. Planning deeper did not fix this (see above), so the value function, which
+should know that a position is bad before it becomes a crash, is the next suspect.
 
 ## Files
 
@@ -144,5 +170,6 @@ the benefit of a second model without training and storing two.
 - `planning/tree_planner.py`: exhaustive tree search
 - `training/replay_buffer.py`: episode-safe sequence sampling, crash oversampling, mirroring
 - `training/collector.py`, `training/trainer.py`: data collection and learning
+- `training/extra_dynamics.py`: more dynamics networks for a trained model
 - `gui/`: browser view; `session.py` keeps the simulator states, `server.py` serves them
 - `evaluation.py`: policy evaluation and open-loop prediction accuracy

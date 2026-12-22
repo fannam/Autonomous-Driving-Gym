@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import copy
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -137,10 +137,10 @@ class WorldSession:
         """Next views, reward and crash risk (the most worried view) for each action."""
         following, rewards, risks = [], [], []
         for view in views:
-            z, reward_logits, termination = view.model.step(
+            z, reward_logits, termination = view.step(
                 view.z.expand(len(actions), -1), self._named(view, actions)
             )
-            following.append(View(view.model, z, view.actions))
+            following.append(replace(view, z=z))
             rewards.append(view.model.reward_bins.decode(reward_logits))
             risks.append(termination.sigmoid().mean(-1))
         return following, torch.stack(rewards).mean(0), torch.stack(risks).amax(0)

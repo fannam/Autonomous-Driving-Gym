@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -20,6 +20,12 @@ class View:
     model: Any
     z: torch.Tensor  # [B, D]
     actions: tuple[int, ...] | None = None  # what this view calls each real action
+    member: int = 0  # which of the model's dynamics networks imagines the future
+
+    def step(self, z: torch.Tensor, action: torch.Tensor):
+        # Models with a single dynamics network need not know about members.
+        extra = {"member": self.member} if self.member else {}
+        return self.model.step(z, action, **extra)
 
 
 class TreePlanner:
@@ -49,7 +55,7 @@ class TreePlanner:
     @torch.no_grad()
     def plan_views(self, views: list[View]) -> Plan:
         parts = [
-            self._plan_chunk([View(v.model, z, v.actions) for v, z in zip(views, chunk)])
+            self._plan_chunk([replace(v, z=z) for v, z in zip(views, chunk)])
             for chunk in zip(*(view.z.split(self.envs_per_chunk) for view in views))
         ]
         scores, sequences = (torch.cat(items) for items in zip(*parts))
@@ -70,7 +76,7 @@ class TreePlanner:
             rewards, risks = [], []
             for index, view in enumerate(views):
                 z = latents[index].repeat_interleave(n_actions, dim=0)
-                latents[index], reward_logits, termination = view.model.step(
+                latents[index], reward_logits, termination = view.step(
                     z, numbering[index].repeat(nodes)
                 )
                 rewards.append(view.model.reward_bins.decode(reward_logits))

@@ -15,6 +15,7 @@ from LatentMPC.training.replay_buffer import (
     mirror_frames,
     random_shift,
 )
+from LatentMPC.training.extra_dynamics import train_member, with_extra_dynamics
 from LatentMPC.training.trainer import LatentMPCAgent, lambda_returns, train
 
 SHAPE = (4, 16, 8)
@@ -368,3 +369,39 @@ def test_flip_swaps_the_heading_layers() -> None:
     assert mirrored.any() and (~mirrored).any()
     assert (batch.frames[mirrored][:, :, 5, 3, 6] == 200).all()
     assert (batch.frames[mirrored][:, :, 4] == 0).all()
+
+
+def test_extra_dynamics_learn_without_changing_the_original_model(tmp_path) -> None:
+    torch.manual_seed(0)
+    config = _spatial_config()
+    config.model.heads_see_next = True
+    config.replay.shift_augment = (0, 0)
+    agent = LatentMPCAgent(config)
+    grown = with_extra_dynamics(agent, 2)
+    assert grown.config.model.dynamics_members == 3 and agent.config.model.dynamics_members == 1
+    frames = torch.randint(0, 256, (5, 2, *SHAPE), dtype=torch.uint8)
+    action = torch.arange(5)
+    z = agent.model.encode(frames)
+    untouched = [tensor.clone() for tensor in grown.model.step(z, action, 2)]
+    history = []
+    train_member(
+        grown, 1, _filled_replay(), updates=200, learning_rate=2e-3, log_every=20,
+        log=lambda _, metrics: history.append(metrics["consistency"]),
+    )
+    assert history[-1] < history[0]
+    # The original predictions and the other new member are exactly as before.
+    for old, new in zip(agent.model.step(z, action), grown.model.step(z, action)):
+        assert torch.equal(old, new)
+    for old, new in zip(untouched, grown.model.step(z, action, 2)):
+        assert torch.equal(old, new)
+    assert not torch.equal(grown.model.step(z, action, 1)[0], untouched[0])
+    # Both roads, three members each, and the checkpoint keeps them.
+    grown.save(tmp_path / "grown.pt")
+    loaded = LatentMPCAgent.load(tmp_path / "grown.pt")
+    views = loaded.views(frames, mirror_check=True)
+    assert [view.member for view in views] == [0, 1, 2, 0, 1, 2]
+    assert torch.equal(views[1].step(z, action)[0], grown.model.step(z, action, 1)[0])
+    planner = loaded.make_planner(1, mirror_check=True)
+    assert loaded.act(frames.numpy(), planner=planner).shape == (5,)
+    with pytest.raises(ValueError):  # would leave the extra networks untrained
+        train(grown.config, device="cpu")
