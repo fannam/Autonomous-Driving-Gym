@@ -25,6 +25,7 @@ def session() -> WorldSession:
     config.model.hidden_dim = 32
     config.model.obs_shape = (6, 100, 24)
     config.model.encoder_channels = (8, 8, 8)
+    config.planner.eval_mirror_check = True
     return WorldSession(LatentMPCAgent(config))
 
 

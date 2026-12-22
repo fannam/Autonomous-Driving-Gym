@@ -53,7 +53,7 @@ def main() -> None:
     agent = LatentMPCAgent.load(args.checkpoint_path, resolve_device(args.device))
     stack = agent.config.model.frame_stack
     replay = ReplayBuffer(200, agent.config.model.obs_shape)
-    planner = agent.make_planner(agent.config.planner.eval_horizon)
+    planner = agent.driving_planner()
     shown = agent.config.loss.horizon  # as far as the model was trained to look
     run_episodes(
         lambda frames: agent.act(frames, planner=planner),
@@ -79,7 +79,9 @@ def main() -> None:
 
     with torch.no_grad():
         z = encode(begin)
-        plan = planner.plan(agent.model, z)
+        index = [max(first, first + begin - back) for back in range(stack - 1, -1, -1)]
+        frames = torch.as_tensor(replay.obs[index])[None].to(agent.device)
+        plan = planner.plan_views(agent.views(frames, mirror_check=planner.mirror_check))
         rows = [("now", replay.obs[first + begin] / 255.0, decode(z), decode(z))]
         # Follow the executed actions, so any difference is the model's error.
         for k in range(steps):

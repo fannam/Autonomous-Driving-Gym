@@ -1,3 +1,3 @@
-from .tree_planner import Plan, TreePlanner
+from .tree_planner import Plan, TreePlanner, View
 
-__all__ = ["Plan", "TreePlanner"]
+__all__ = ["Plan", "TreePlanner", "View"]

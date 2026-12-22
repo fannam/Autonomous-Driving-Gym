@@ -13,6 +13,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="See the real and the imagined road in a browser.")
     parser.add_argument("--checkpoint-path", type=str, default="models/latent_mpc_highway.pt")
     parser.add_argument("--port", type=int, default=4000)
+    parser.add_argument(
+        "--second-checkpoint",
+        type=str,
+        default=None,
+        help="another trained model to ask for a second opinion on every plan",
+    )
     parser.add_argument("--device", type=str, default="auto")
     return parser.parse_args()
 
@@ -30,6 +36,8 @@ def main() -> None:
     from LatentMPC.training.trainer import LatentMPCAgent, resolve_device
 
     agent = LatentMPCAgent.load(args.checkpoint_path, resolve_device(args.device))
+    if args.second_checkpoint:
+        agent.add_advisor(LatentMPCAgent.load(args.second_checkpoint, agent.device))
     server = build_server(WorldSession(agent), args.port)
     print(f"Open http://localhost:{server.server_port} (Ctrl+C to stop)", flush=True)
     try:

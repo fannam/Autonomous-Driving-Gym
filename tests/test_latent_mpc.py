@@ -8,8 +8,13 @@ import torch
 from LatentMPC.core.settings import LatentMPCConfig, ModelConfig, load_config
 from LatentMPC.environment.factory import make_env
 from LatentMPC.network import TwoHot
-from LatentMPC.planning import TreePlanner
-from LatentMPC.training.replay_buffer import ReplayBuffer, random_shift
+from LatentMPC.planning import TreePlanner, View
+from LatentMPC.training.replay_buffer import (
+    MIRRORED_ACTION,
+    ReplayBuffer,
+    mirror_frames,
+    random_shift,
+)
 from LatentMPC.training.trainer import LatentMPCAgent, lambda_returns, train
 
 SHAPE = (4, 16, 8)
@@ -166,6 +171,52 @@ def test_planner_matches_brute_force(deadly) -> None:
     assert plan.sequence.tolist() == [list(best_sequence)] * 3
     assert plan.action.tolist() == [best_sequence[0]] * 3
     assert float(plan.first_action_scores.max()) == pytest.approx(best_score, abs=1e-4)
+
+
+def test_second_view_can_veto_an_action_under_its_own_numbering() -> None:
+    model, z = ToyModel(2), torch.zeros(3, 1)
+    planner = TreePlanner(horizon=2, gamma=0.9, envs_per_chunk=2)
+    alone = planner.plan(model, z)
+    # Same rewards and values, but this view fears action 0, which it knows as action 2.
+    worried = ToyModel(2, deadly=2)
+    plan = planner.plan_views([View(model, z), View(worried, z, (2, 1, 0))])
+    vetoed = plan.first_action_scores[:, 0]
+    immediate = 0.5 * (model.rewards[1] + worried.rewards[3])
+    assert torch.allclose(vetoed, immediate.expand(3), atol=1e-4)  # nothing after the crash
+    # Two identical views change nothing.
+    twice = planner.plan_views([View(model, z), View(model, z)])
+    assert torch.allclose(twice.first_action_scores, alone.first_action_scores)
+    assert twice.sequence.tolist() == alone.sequence.tolist()
+
+
+def test_mirror_check_makes_driving_symmetric() -> None:
+    config = load_config()
+    config.model.obs_shape = (6, 100, 24)
+    config.model.hidden_dim = 32
+    agent = LatentMPCAgent(config)
+    for parameter in agent.model.parameters():
+        parameter.data += 0.05 * torch.randn_like(parameter)
+    frames = torch.randint(0, 256, (4, 2, 6, 100, 24), dtype=torch.uint8)
+    planner = agent.make_planner(2, mirror_check=True)
+
+    def scores(road):
+        return planner.plan_views(agent.views(road, mirror_check=True)).first_action_scores
+
+    flipped = scores(mirror_frames(frames))[:, torch.as_tensor(MIRRORED_ACTION)]
+    assert torch.allclose(scores(frames), flipped, atol=1e-3)
+    assert agent.act(frames.numpy(), planner=planner).shape == (4,)
+
+
+def test_advisors_are_asked_and_must_see_the_same_grid() -> None:
+    config = load_config()
+    config.model.obs_shape = (6, 100, 24)
+    config.model.hidden_dim = 32
+    agent, advisor = LatentMPCAgent(config), LatentMPCAgent(config)
+    agent.add_advisor(advisor)
+    views = agent.views(torch.zeros(1, 2, 6, 100, 24, dtype=torch.uint8), mirror_check=True)
+    assert [view.model for view in views] == [agent.model] * 2 + [advisor.model] * 2
+    with pytest.raises(ValueError):
+        agent.add_advisor(LatentMPCAgent(_small_config()))
 
 
 def test_world_model_overfits_one_batch() -> None:

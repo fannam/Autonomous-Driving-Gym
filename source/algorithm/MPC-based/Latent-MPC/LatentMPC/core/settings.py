@@ -63,6 +63,9 @@ class LossConfig:
 class PlannerConfig:
     horizon: int = 3
     eval_horizon: int = 1
+    # When driving, also imagine the mirrored road and believe the higher crash risk.
+    # Training skips it: it doubles the planning time.
+    eval_mirror_check: bool = False
     envs_per_chunk: int = 4
     temperature_start: float = 1.0
     temperature_end: float = 0.2

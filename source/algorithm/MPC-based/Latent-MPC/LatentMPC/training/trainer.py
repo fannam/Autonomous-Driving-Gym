@@ -14,10 +14,16 @@ from .. import PACKAGE_ROOT
 from ..core.settings import LatentMPCConfig
 from ..environment.factory import build_vector_env
 from ..network import GridDecoder, WorldModel
-from ..planning import TreePlanner
+from ..planning import TreePlanner, View
 from ..planning.tree_planner import sample_exploration
 from .collector import EpisodeRecorder
-from .replay_buffer import ReplayBuffer, SequenceBatch, random_shift
+from .replay_buffer import (
+    MIRRORED_ACTION,
+    ReplayBuffer,
+    SequenceBatch,
+    mirror_frames,
+    random_shift,
+)
 
 
 def resolve_device(name: str = "auto") -> torch.device:
@@ -72,14 +78,42 @@ class LatentMPCAgent:
         )
         self.decoder_optimizer = torch.optim.Adam(self.decoder.parameters(), lr=1e-3, fused=True)
         self.planner = self.make_planner()
+        # Other trained agents asked for a second opinion when driving, see ``views``.
+        self.advisors: list[LatentMPCAgent] = []
         self.updates = 0
 
-    def make_planner(self, horizon: int | None = None) -> TreePlanner:
+    def make_planner(
+        self, horizon: int | None = None, *, mirror_check: bool = False
+    ) -> TreePlanner:
         return TreePlanner(
+            mirror_check=mirror_check,
             horizon=horizon or self.config.planner.horizon,
             gamma=self.config.loss.gamma,
             envs_per_chunk=self.config.planner.envs_per_chunk,
         )
+
+    def driving_planner(self, horizon: int | None = None) -> TreePlanner:
+        """The planner to use after training: deeper and more careful."""
+        config = self.config.planner
+        return self.make_planner(
+            horizon or config.eval_horizon, mirror_check=config.eval_mirror_check
+        )
+
+    def add_advisor(self, advisor: LatentMPCAgent) -> None:
+        if advisor.config.model.obs_shape != self.config.model.obs_shape:
+            raise ValueError("Both agents must be trained on the same grid layers.")
+        self.advisors.append(advisor)
+
+    @torch.no_grad()
+    def views(self, frames: torch.Tensor, *, mirror_check: bool) -> list[View]:
+        """What the planner looks at: this model's view first, then second opinions."""
+        views = [View(self.model, self.model.encode(frames))]
+        if mirror_check:
+            mirrored = self.model.encode(mirror_frames(frames))
+            views.append(View(self.model, mirrored, tuple(MIRRORED_ACTION.tolist())))
+        for advisor in self.advisors:
+            views += advisor.views(frames, mirror_check=mirror_check)
+        return views
 
     @torch.no_grad()
     def act(
@@ -90,8 +124,9 @@ class LatentMPCAgent:
         epsilon: float = 0.0,
         planner: TreePlanner | None = None,
     ) -> np.ndarray:
-        z = self.model.encode(torch.as_tensor(frames).to(self.device))
-        plan = (planner or self.planner).plan(self.model, z)
+        planner = planner or self.planner
+        frames = torch.as_tensor(frames).to(self.device)
+        plan = planner.plan_views(self.views(frames, mirror_check=planner.mirror_check))
         if temperature <= 0.0 and epsilon <= 0.0:
             return plan.action.cpu().numpy()
         return (

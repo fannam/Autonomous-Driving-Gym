@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from ..environment.factory import make_env, quantize
+from ..planning import View
 
 MAX_IMAGINED_STEPS = 5
 # 10 px per metre over 100 x 24 m: the same window as the occupancy grid.
@@ -70,6 +71,7 @@ class WorldSession:
     def __init__(self, agent) -> None:
         self.agent = agent
         self.model = agent.model.eval()
+        self.mirror_check = agent.config.planner.eval_mirror_check
         self.path: list[WorldNode] = []
         self.seed = 0
         self.reset(0)
@@ -105,18 +107,43 @@ class WorldSession:
     # ----- the model's world -----
 
     @torch.no_grad()
-    def encode(self, node: WorldNode) -> torch.Tensor:
+    def encode(self, node: WorldNode) -> list[View]:
+        """The road as the model sees it, first the right way round, then maybe mirrored."""
         frames = [node.frame]
         while len(frames) < self.agent.config.model.frame_stack:
             node = node.parent or node
             frames.insert(0, node.frame)
-        return self.model.encode(torch.as_tensor(np.stack(frames))[None].to(self.agent.device))
+        stacked = torch.as_tensor(np.stack(frames))[None].to(self.agent.device)
+        return self.agent.views(stacked, mirror_check=self.mirror_check)
+
+    @staticmethod
+    def _named(view: View, actions: list[int]) -> torch.Tensor:
+        """Translate real actions into what this view calls them."""
+        named = [view.actions[a] for a in actions] if view.actions else actions
+        return torch.tensor(named, device=view.z.device)
 
     @torch.no_grad()
-    def _scores(self, z: torch.Tensor, depth: int) -> torch.Tensor:
+    def _scores(self, views: list[View], depth: int) -> torch.Tensor:
         if depth == 0:
-            return self.model.q_values(z)[0]
-        return self.agent.make_planner(depth).plan(self.model, z).first_action_scores[0]
+            order = list(range(self.model.n_actions))
+            values = [v.model.q_values(v.z)[0, self._named(v, order)] for v in views]
+            return torch.stack(values).mean(0)
+        return self.agent.make_planner(depth).plan_views(views).first_action_scores[0]
+
+    @torch.no_grad()
+    def _step(
+        self, views: list[View], actions: list[int]
+    ) -> tuple[list[View], torch.Tensor, torch.Tensor]:
+        """Next views, reward and crash risk (the most worried view) for each action."""
+        following, rewards, risks = [], [], []
+        for view in views:
+            z, reward_logits, termination = view.model.step(
+                view.z.expand(len(actions), -1), self._named(view, actions)
+            )
+            following.append(View(view.model, z, view.actions))
+            rewards.append(view.model.reward_bins.decode(reward_logits))
+            risks.append(termination.sigmoid().mean(-1))
+        return following, torch.stack(rewards).mean(0), torch.stack(risks).amax(0)
 
     @torch.no_grad()
     def _decode(self, z: torch.Tensor) -> str:
@@ -127,11 +154,9 @@ class WorldSession:
 
     def scene(self, t: int, depth: int = 1) -> dict[str, Any]:
         node = self.node(t)
-        z = self.encode(node)
-        actions = torch.arange(self.model.n_actions, device=z.device)
-        with torch.no_grad():
-            _, _, termination = self.model.step(z.expand(len(actions), -1), actions)
-        scores = self._scores(z, depth)
+        views = self.encode(node)
+        _, _, risk = self._step(views, list(range(self.model.n_actions)))
+        scores = self._scores(views, depth)
         return {
             "seed": self.seed,
             "t": t,
@@ -141,7 +166,7 @@ class WorldSession:
             "return": sum(item.reward for item in self.path[: t + 1]),
             "taken": self.path[t + 1].action if t + 1 < len(self.path) else None,
             "scores": [round(float(v), 3) for v in scores],
-            "crash_risk": [round(float(v), 4) for v in termination.sigmoid().mean(-1)],
+            "crash_risk": [round(float(v), 4) for v in risk],
             "best": int(scores.argmax()),
             "image": self._render(node),
         }
@@ -155,25 +180,21 @@ class WorldSession:
         it pictures the future at step ``t``.
         """
         node: WorldNode | None = self.node(t)
-        z = self.encode(node)
+        views = self.encode(node)
         grid_shape = list(node.frame.shape)
-        now = {"real": _encode_bytes(node.frame.tobytes()), "imagined": self._decode(z)}
+        now = {"real": _encode_bytes(node.frame.tobytes()), "imagined": self._decode(views[0].z)}
         steps, survival = [], 1.0
         for k in range(length if node.outcome is None else 0):
-            action = actions[k] if actions else int(self._scores(z, depth).argmax())
-            with torch.no_grad():
-                z, reward_logits, termination = self.model.step(
-                    z, torch.tensor([action], device=z.device)
-                )
-                reward = float(self.model.reward_bins.decode(reward_logits))
-            survival *= 1.0 - float(termination.sigmoid().mean())
+            action = actions[k] if actions else int(self._scores(views, depth).argmax())
+            views, reward, risk = self._step(views, [action])
+            survival *= 1.0 - float(risk)
             node = node.advance(action) if node is not None and node.outcome is None else None
             steps.append(
                 {
                     "action": action,
                     "imagined": {
-                        "grid": self._decode(z),
-                        "reward": reward,
+                        "grid": self._decode(views[0].z),
+                        "reward": float(reward),
                         "crash_by_now": 1.0 - survival,
                     },
                     # None once the real episode is over: there is nothing to compare with.

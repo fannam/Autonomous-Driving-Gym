@@ -35,6 +35,7 @@ loss:
 planner:
   horizon: 1                # 5^horizon action sequences are scored while training
   eval_horizon: 2           # best of 1-3 on development seeds, see README
+  eval_mirror_check: true   # when driving, also plan on the mirrored road and trust the higher risk
   envs_per_chunk: 10
   temperature_start: 1.0    # softmax over first-action scores, in reward units
   temperature_end: 0.2

@@ -22,6 +22,14 @@ class SequenceBatch:
     weights: torch.Tensor  # [B], undoes the crash oversampling
 
 
+def mirror_frames(frames: torch.Tensor) -> torch.Tensor:
+    """Swap left and right in ``[B, T, C, W, H]``. Actions need ``MIRRORED_ACTION``."""
+    frames = frames.flip(-1)
+    if frames.shape[2] == HEADING_CHANNELS:
+        frames = frames[:, :, [0, 1, 2, 3, 5, 4]]  # cars turned left are now turned right
+    return frames
+
+
 def random_shift(frames: torch.Tensor, max_shift: tuple[int, int]) -> torch.Tensor:
     """Shift each sequence as a whole, repeating the border (as in DrQ)."""
     batch = frames.shape[0]
@@ -140,10 +148,7 @@ class ReplayBuffer:
         actions = self.action[step_index]
         if flip:
             mirrored = self.rng.random(batch_size) < 0.5
-            flipped = frames[mirrored][..., ::-1]
-            if frames.shape[2] == HEADING_CHANNELS:
-                flipped = flipped[:, :, [0, 1, 2, 3, 5, 4]]  # left turns become right turns
-            frames[mirrored] = flipped
+            frames[mirrored] = mirror_frames(torch.from_numpy(frames[mirrored])).numpy()
             actions[mirrored] = MIRRORED_ACTION[actions[mirrored]]
 
         def to_device(array, dtype):

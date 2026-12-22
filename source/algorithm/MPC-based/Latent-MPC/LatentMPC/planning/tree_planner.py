@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 
@@ -12,45 +13,78 @@ class Plan:
     sequence: torch.Tensor  # [B, H] best action sequence
 
 
+@dataclass
+class View:
+    """One opinion on the same situation: a model, its latent, and how it numbers actions."""
+
+    model: Any
+    z: torch.Tensor  # [B, D]
+    actions: tuple[int, ...] | None = None  # what this view calls each real action
+
+
 class TreePlanner:
     """Score every action sequence of length ``horizon`` under the world model.
 
     Prefixes are shared, so 5 actions and horizon 5 need 3,905 model steps for 3,125
     sequences. The result is the exact optimum of the *model*, with nothing to tune.
+
+    Several views of the same road can be planned together. Rewards and values are averaged,
+    but the crash risk is the highest one: a planner is drawn to the rare states where one
+    prediction wrongly says "safe", and a second view seldom makes the same mistake.
     """
 
-    def __init__(self, *, horizon: int, gamma: float, envs_per_chunk: int = 4) -> None:
+    def __init__(
+        self, *, horizon: int, gamma: float, envs_per_chunk: int = 4, mirror_check: bool = False
+    ) -> None:
         if horizon < 1:
             raise ValueError("horizon must be at least 1.")
         self.horizon = int(horizon)
         self.gamma = float(gamma)
         self.envs_per_chunk = max(1, int(envs_per_chunk))
+        self.mirror_check = bool(mirror_check)  # read by the agent, which builds the views
+
+    def plan(self, model, z: torch.Tensor) -> Plan:
+        return self.plan_views([View(model, z)])
 
     @torch.no_grad()
-    def plan(self, model, z: torch.Tensor) -> Plan:
-        parts = [self._plan_chunk(model, chunk) for chunk in z.split(self.envs_per_chunk)]
+    def plan_views(self, views: list[View]) -> Plan:
+        parts = [
+            self._plan_chunk([View(v.model, z, v.actions) for v, z in zip(views, chunk)])
+            for chunk in zip(*(view.z.split(self.envs_per_chunk) for view in views))
+        ]
         scores, sequences = (torch.cat(items) for items in zip(*parts))
         return Plan(scores.argmax(-1), scores, sequences)
 
-    def _plan_chunk(self, model, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        batch, n_actions = z.shape[0], model.n_actions
-        returns = torch.zeros(batch, device=z.device)
-        survival = torch.ones(batch, device=z.device)
+    def _plan_chunk(self, views: list[View]) -> tuple[torch.Tensor, torch.Tensor]:
+        latents = [view.z for view in views]
+        batch, n_actions = latents[0].shape[0], views[0].model.n_actions
+        device = latents[0].device
+        numbering = [
+            torch.tensor(view.actions or range(n_actions), device=device) for view in views
+        ]
+        returns = torch.zeros(batch, device=device)
+        survival = torch.ones(batch, device=device)
         discount = 1.0
-        actions = torch.arange(n_actions, device=z.device)
         for _ in range(self.horizon):
-            nodes = z.shape[0]
-            z = z.repeat_interleave(n_actions, dim=0)
-            z, reward_logits, termination = model.step(z, actions.repeat(nodes))
+            nodes = latents[0].shape[0]
+            rewards, risks = [], []
+            for index, view in enumerate(views):
+                z = latents[index].repeat_interleave(n_actions, dim=0)
+                latents[index], reward_logits, termination = view.model.step(
+                    z, numbering[index].repeat(nodes)
+                )
+                rewards.append(view.model.reward_bins.decode(reward_logits))
+                # Trust the most worried ensemble member as well.
+                risks.append(termination.sigmoid().amax(-1))
             survival = survival.repeat_interleave(n_actions)
-            reward = model.reward_bins.decode(reward_logits)
             # The terminal step's own reward (the crash penalty) still counts.
-            returns = returns.repeat_interleave(n_actions) + discount * survival * reward
-            # Trust the most worried ensemble member: a planner seeks out states where a
-            # single predictor wrongly says "safe".
-            survival = survival * (1.0 - termination.sigmoid().amax(-1))
+            returns = returns.repeat_interleave(n_actions) + discount * survival * torch.stack(
+                rewards
+            ).mean(0)
+            survival = survival * (1.0 - torch.stack(risks).amax(0))
             discount *= self.gamma
-        returns = returns + discount * survival * model.value(z)
+        value = torch.stack([view.model.value(z) for view, z in zip(views, latents)]).mean(0)
+        returns = returns + discount * survival * value
 
         # Leaf index in base ``n_actions`` spells out the sequence, first action first.
         per_first = returns.view(batch, n_actions, -1)

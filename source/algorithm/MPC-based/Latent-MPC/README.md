@@ -30,6 +30,7 @@ From the repository root (`R=source/algorithm/MPC-based/Latent-MPC/LatentMPC/scr
 ```bash
 uv run python $R/train.py --env-steps 100000
 uv run python $R/evaluate.py --episodes 50              # add --horizon 1..5 to compare
+uv run python $R/evaluate.py --second-checkpoint models/latent_mpc_highway_seed777.pt
 uv run python $R/visualize.py --seed 10000 --step 10    # real vs imagined grids
 ```
 
@@ -47,6 +48,7 @@ uv run python $R/gui.py        # then open http://localhost:4000
 - "Why this action" lists the agent's score and predicted crash risk for each action.
 
 The server only listens on this machine. Use `--port` if 4000 is taken.
+`--second-checkpoint` works here too.
 
 Relative paths (`models/`, `outputs/`) are inside this package. Settings are in
 `configs/highway_latent_mpc.yaml`.
@@ -106,12 +108,34 @@ by default; PPO's grid is unchanged. Same 300 traffic seeds, 2-step planning, ma
 The runs disagree, so the differences look like training luck. Telling a small effect apart
 would take several runs per setting.
 
+### Second opinions while planning: a clear gain, no training
+
+The crash predictor is well calibrated: over 1,020 action outcomes simulated with a car less
+than 20 m ahead, it predicted 38% crashes and 37% happened. But the planner looks for the
+best-scoring action, so it finds the rare cases where the model is wrongly confident. Of 7
+crashes caused by the chosen action, 4 had a predicted risk below 10%.
+
+So the planner now also imagines the mirrored road (`planner.eval_mirror_check`) and believes
+the higher crash risk; rewards and values are averaged. `--second-checkpoint` adds another
+trained model in the same way. 150 new traffic seeds (60000-60149), 2-step planning:
+
+| Views | Crashes, main model | Return | Crashes, seed 777 model | Return |
+|---|---|---|---|---|
+| normal only | 14.0% | 129.8 | 18.7% | 127.9 |
+| + mirrored (default) | 8.0% | 136.6 | 10.7% | 133.5 |
+| + mirrored + the other model | 3.3% | 140.5 | - | - |
+
+Paired differences (95% intervals): mirrored, both models pooled, crashes -7.0 +- 4.1 points
+and return +6.2 +- 4.0; all four views against one, crashes -10.7 +- 5.6 points and return
++10.7 +- 6.2. Planning time grows with the number of views. The two-model result comes from a
+single pair of models. The tables above were measured without second opinions.
+
 ### What is left
 
-In 44 crashes of the v2 run without heading, the other car was visibly turning in only 4. The
-usual pattern: our car closes in on a slower one 8-10 m ahead, changes lane too late and clips
-it. In 21 of the 44 the predicted risk one second before was below 10%. Ideas to try: train
-more on such near misses, and reduce the variation between training runs.
+In 44 crashes of the v2 run without heading or second opinions, the other car was visibly
+turning in only 4. The usual pattern: our car closes in on a slower one 8-10 m ahead, changes
+lane too late and clips it. Next to try: several dynamics networks inside one model, to get
+the benefit of a second model without training and storing two.
 
 ## Files
 

@@ -20,6 +20,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-envs", type=int, default=10)
     parser.add_argument("--stage", choices=("train", "evaluation"), default="train",
                         help="'evaluation' stops an episode once the success distance is reached.")
+    parser.add_argument(
+        "--second-checkpoint",
+        type=str,
+        default=None,
+        help="another trained model to ask for a second opinion on every plan",
+    )
     parser.add_argument("--device", type=str, default="auto")
     return parser.parse_args()
 
@@ -31,7 +37,9 @@ def main() -> None:
     from LatentMPC.training.trainer import LatentMPCAgent, resolve_device
 
     agent = LatentMPCAgent.load(args.checkpoint_path, resolve_device(args.device))
-    planner = agent.make_planner(args.horizon or agent.config.planner.eval_horizon)
+    if args.second_checkpoint:
+        agent.add_advisor(LatentMPCAgent.load(args.second_checkpoint, agent.device))
+    planner = agent.driving_planner(args.horizon)
     replay = ReplayBuffer(args.episodes * 45, agent.config.model.obs_shape)
     episodes = run_episodes(
         lambda frames: agent.act(frames, planner=planner),
